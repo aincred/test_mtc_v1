@@ -2851,6 +2851,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardContent } from "@/components/ui/card";
 import { CalendarIcon, Plus, Search, Pencil, Home, Loader2, CheckCircle2 } from "lucide-react";
 import toast, { Toaster } from "react-hot-toast";
+import { readSwr, writeSwr } from "@/lib/swr-cache";
 
 interface Child {
   id: string;
@@ -2862,6 +2863,7 @@ interface Child {
   admissionWeight: string;
   admissionHeight: string;
   createdAt: string;
+  registeredOn: string; // admission/registration date shown on the list (DD/MM/YYYY)
   isSamarRegistered: boolean;
   samarUuid: string;
 }
@@ -2890,6 +2892,30 @@ interface ChildApiResponseRow {
   samarUuid?: string;
 }
 
+// "2026-12-16" or "2026-12-16T00:00:00.000Z" -> "16/12/2026" (string based: no timezone shifts)
+const fmtDate = (v?: string | Date | null): string => {
+  if (!v) return "N/A";
+  const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+  const d = new Date(v);
+  return isNaN(d.getTime()) ? "N/A" : `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
+};
+
+const mapRow = (row: ChildApiResponseRow, i: number): Child => ({
+  id: row.registration_id?.toString() || row.id || `fallback-${i}`,
+  recordNo: row.registration_id?.toString() || row.recordNo || "N/A",
+  samNumber: row.sam_no || row.samNumber || "N/A",
+  childName: row.child_full_name || row.childName || "Unknown",
+  parentName: row.guardian_name || row.parentName || "Unknown",
+  dateOfBirth: row.dob ? fmtDate(row.dob) : row.dateOfBirth || "N/A",
+  admissionWeight: row.admission_weight_kg?.toString() || row.admissionWeight || "-",
+  admissionHeight: row.length_height_cm?.toString() || row.admissionHeight || "-",
+  createdAt: row.admission_date || row.createdAt || "",
+  registeredOn: fmtDate(row.admission_date || row.createdAt),
+  isSamarRegistered: row.is_samar_registered === true || row.isSamarRegistered === true,
+  samarUuid: row.samar_uuid || row.samarUuid || "",
+});
+
 export default function ChildRegistrationPage() {
   const router = useRouter();
 
@@ -2901,60 +2927,58 @@ export default function ChildRegistrationPage() {
   const [childName, setChildName] = useState("");
   
   const [viewType, setViewType] = useState<"all" | "normal" | "samar">("all");
+  const [listView, setListView] = useState<"active" | "stale">("active");
 
   const [data, setData] = useState<Child[]>([]);
   const [filteredData, setFilteredData] = useState<Child[]>([]);
 
   useEffect(() => {
+    const ac = new AbortController();
+
+    // Instant paint: show what this tab saw last time (0 ms), then refresh quietly in the background.
+    let mtcKey = "x";
+    try { mtcKey = String(JSON.parse(sessionStorage.getItem("mtc_user") || "{}").mtcId ?? "x"); } catch { /* ignore */ }
+    const cacheKey = `child-list:${mtcKey}:${listView}`;
+    const cached = readSwr<ChildApiResponseRow[]>(cacheKey);
+    if (cached) {
+      const m = cached.map(mapRow);
+      setData(m);
+      setFilteredData(m);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
     const fetchChildren = async () => {
       try {
-        const sessionData = sessionStorage.getItem("mtc_user");
-        let queryParams = "";
-        
-        if (sessionData) {
-          try {
-            const user = JSON.parse(sessionData);
-            if (user.mtcId) {
-              queryParams = `?mtcId=${user.mtcId}`;
-            }
-          } catch {
-            console.error("Session parse error");
-          }
-        }
+        // The server decides which MTC's records to return from the signed-in session.
+        // When cached rows are already on screen the refresh must not bring the page loader back.
+        const response = await fetch(`/api/child-registration?view=${listView}`, {
+          cache: 'no-store',
+          signal: ac.signal,
+          headers: cached ? { "x-no-loader": "1" } : undefined,
+        });
 
-        const response = await fetch(`/api/child-registration${queryParams}`, { cache: 'no-store' });
-        
         if (response.ok) {
           const fetchedData: ChildApiResponseRow[] = await response.json();
-          
-          const mappedData: Child[] = fetchedData.map((row, i) => ({
-            id: row.registration_id?.toString() || row.id || `fallback-${i}-${Math.random()}`,
-            recordNo: row.registration_id?.toString() || row.recordNo || "N/A", 
-            samNumber: row.sam_no || row.samNumber || "N/A",
-            childName: row.child_full_name || row.childName || "Unknown",
-            parentName: row.guardian_name || row.parentName || "Unknown",
-            dateOfBirth: row.dob ? new Date(row.dob).toLocaleDateString() : row.dateOfBirth || "N/A",
-            admissionWeight: row.admission_weight_kg?.toString() || row.admissionWeight || "-",
-            admissionHeight: row.length_height_cm?.toString() || row.admissionHeight || "-",
-            createdAt: row.admission_date || row.createdAt || new Date().toISOString(),
-            isSamarRegistered: row.is_samar_registered === true || row.isSamarRegistered === true,
-            samarUuid: row.samar_uuid || row.samarUuid || "",
-          }));
-
+          writeSwr(cacheKey, fetchedData);
+          const mappedData = fetchedData.map(mapRow);
           setData(mappedData);
           setFilteredData(mappedData);
-        } else {
+        } else if (!cached) {
           toast.error("Failed to load patient records.");
         }
-      } catch {
-        toast.error("Network error while connecting to database.");
+      } catch (err) {
+        if ((err as Error)?.name === "AbortError") return;
+        if (!cached) toast.error("Network error while connecting to database.");
       } finally {
-        setLoading(false);
+        if (!ac.signal.aborted) setLoading(false);
       }
     };
 
     fetchChildren();
-  }, []);
+    return () => ac.abort();
+  }, [listView]);
 
   useEffect(() => {
     let filtered = [...data];
@@ -2982,6 +3006,7 @@ export default function ChildRegistrationPage() {
     }
     if (fromDate) {
       filtered = filtered.filter(child => {
+        if (!child.createdAt) return false;
         const childDate = new Date(child.createdAt);
         const filterDate = new Date(fromDate);
         return childDate >= filterDate;
@@ -2989,6 +3014,7 @@ export default function ChildRegistrationPage() {
     }
     if (toDate) {
       filtered = filtered.filter(child => {
+        if (!child.createdAt) return false;
         const childDate = new Date(child.createdAt);
         const filterDate = new Date(toDate);
         filterDate.setHours(23, 59, 59, 999);
@@ -3087,6 +3113,22 @@ export default function ChildRegistrationPage() {
           </CardContent>
         </Card>
 
+        {/* Active vs old open records (never discharged in the old system) */}
+        <div className="flex gap-2 items-center bg-white p-1.5 rounded-xl border border-gray-200 shadow-sm w-full lg:w-max">
+          <button
+            onClick={() => setListView("active")}
+            className={`whitespace-nowrap px-4 py-2 text-sm font-semibold rounded-lg transition-all ${listView === "active" ? "bg-emerald-600 text-white shadow" : "text-gray-600 hover:bg-gray-100"}`}
+          >
+            Current Admissions
+          </button>
+          <button
+            onClick={() => setListView("stale")}
+            className={`whitespace-nowrap px-4 py-2 text-sm font-semibold rounded-lg transition-all ${listView === "stale" ? "bg-amber-600 text-white shadow" : "text-gray-600 hover:bg-gray-100"}`}
+          >
+            Old Open Records (need closing)
+          </button>
+        </div>
+
         {/* Swipeable Tabs for Mobile / Flex on Desktop */}
         <div className="flex overflow-x-auto gap-2 items-center bg-white p-1.5 rounded-xl border border-gray-200 shadow-sm w-full lg:w-max [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
           <button
@@ -3157,6 +3199,10 @@ export default function ChildRegistrationPage() {
                             <span className="text-gray-900 font-medium truncate block" title={child.parentName}>{child.parentName}</span>
                           </div>
                           <div>
+                            <span className="text-gray-500 text-xs block mb-0.5">Registration Date</span>
+                            <span className="text-gray-900 font-medium">{child.registeredOn}</span>
+                          </div>
+                          <div>
                             <span className="text-gray-500 text-xs block mb-0.5">Date of Birth</span>
                             <span className="text-gray-900 font-medium">{child.dateOfBirth}</span>
                           </div>
@@ -3194,6 +3240,7 @@ export default function ChildRegistrationPage() {
                         <th className="py-3.5 px-4 text-left font-semibold">Record No</th>
                         <th className="py-3.5 px-4 text-left font-semibold">SAM Number</th>
                         <th className="py-3.5 px-4 text-left font-semibold">Child Name</th>
+                        <th className="py-3.5 px-4 text-left font-semibold whitespace-nowrap">Registration Date</th>
                         <th className="py-3.5 px-4 text-left font-semibold">Registration Type</th>
                         <th className="py-3.5 px-4 text-left font-semibold">Parent Name</th>
                         <th className="py-3.5 px-4 text-left font-semibold">Date of Birth</th>
@@ -3213,6 +3260,7 @@ export default function ChildRegistrationPage() {
                           <td className="py-3 px-4 font-mono text-gray-600">{child.recordNo}</td>
                           <td className="py-3 px-4 font-mono text-indigo-600 font-medium">{child.samNumber}</td>
                           <td className="py-3 px-4 font-semibold text-gray-900">{child.childName}</td>
+                          <td className="py-3 px-4 text-gray-700 whitespace-nowrap">{child.registeredOn}</td>
                           
                           <td className="py-3 px-4">
                             {child.isSamarRegistered ? (

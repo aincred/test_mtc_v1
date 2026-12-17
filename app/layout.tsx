@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   title: "MTC",
   description: "Official website",
   icons: {
-    icon: "./logoxv.png",
+    icon: "/logos/logo-jharkhand.png",
   },
 };
 

@@ -4878,6 +4878,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
+import { fetchMasterDataCached } from "@/lib/master-data-client";
 import { Clock, Landmark, ClipboardCheck, MapPin, Activity, Stethoscope, Baby, ShieldCheck, ArrowLeft, CheckCircle, Loader2 } from "lucide-react";
 import toast, { Toaster } from "react-hot-toast";
 import { clsx, type ClassValue } from "clsx";
@@ -4893,6 +4894,7 @@ interface DropdownItem {
   id: number | string;
   name: string;
   districtId?: number | string;
+  blockId?: number | string;
 }
 
 interface MasterDataState {
@@ -5092,6 +5094,8 @@ export default function ChildRegistration() {
   
   const [district, setDistrict] = useState("");
   const [block, setBlock] = useState("");
+  const [icdsProject, setIcdsProject] = useState("");
+  const [anganwadiCenter, setAnganwadiCenter] = useState("");
 
   const [childName, setChildName] = useState<string>(""); 
   const [motherName, setMotherName] = useState<string>("");
@@ -5131,7 +5135,7 @@ export default function ChildRegistration() {
 
     const fetchMasterData = async () => {
       try {
-        const response = await fetch('/api/master-data');
+        const response = await fetchMasterDataCached();
         if (response.ok) {
           const data = await response.json();
           setMasterData(prev => ({ ...prev, ...data }));
@@ -5292,6 +5296,36 @@ export default function ChildRegistration() {
     !district || b.districtId?.toString() === district
   );
 
+  // --- Anganwadi centres load per block (and ICDS project), not as one huge list ---
+  const [anganwadiOptions, setAnganwadiOptions] = useState<DropdownItem[]>([]);
+  const [anganwadiLoading, setAnganwadiLoading] = useState(false);
+  const [anganwadiNeedsIcds, setAnganwadiNeedsIcds] = useState(false);
+  useEffect(() => {
+    if (!block) { setAnganwadiOptions([]); setAnganwadiNeedsIcds(false); return; }
+    const ctrl = new AbortController();
+    setAnganwadiLoading(true);
+    const qs = new URLSearchParams({ blockId: block });
+    if (icdsProject) qs.set("icdsId", icdsProject);
+    fetch(`/api/anganwadis?${qs.toString()}`, { signal: ctrl.signal })
+      .then(r => (r.ok ? r.json() : Promise.reject(new Error("bad response"))))
+      .then((d: { items?: DropdownItem[]; needsIcds?: boolean }) => {
+        setAnganwadiOptions(d.items || []);
+        setAnganwadiNeedsIcds(!!d.needsIcds);
+      })
+      .catch((e: unknown) => {
+        if ((e as { name?: string })?.name !== "AbortError") toast.error("Failed to load anganwadi centres.");
+      })
+      .finally(() => { if (!ctrl.signal.aborted) setAnganwadiLoading(false); });
+    return () => ctrl.abort();
+  }, [block, icdsProject]);
+
+  // ICDS projects narrowed to the chosen block (or district when the table only links to district)
+  const filteredIcds = (masterData.icdsProjects || []).filter((p: DropdownItem) =>
+    block && p.blockId != null ? p.blockId.toString() === block
+    : district && p.districtId != null ? p.districtId.toString() === district
+    : true
+  );
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (zScore === "Error" || zScore === "") {
@@ -5332,7 +5366,7 @@ export default function ChildRegistration() {
       mobileNumber: formData.get('mobileNumber'), bplNumber: formData.get('bplNumber'), 
       dateOfBirth, ageYears, ageMonths, 
       sex, address: formData.get('address'), caste: formData.get('caste'), district, block,
-      icdsProject: formData.get('icdsProject'), anganwadiCenter: formData.get('anganwadiCenter'),
+      icdsProject, anganwadiCenter,
       village: formData.get('village'), aadhaarNumber: formData.get('aadhaarNumber'),
       bankName: formData.get('bankName'), accountHolderName: formData.get('accountHolderName'),
       accountNumber: formData.get('accountNumber'), ifscCode: formData.get('ifscCode'),
@@ -5610,14 +5644,14 @@ export default function ChildRegistration() {
                   <div className="lg:col-span-3"><Label>Full Address <span className="text-red-500">*</span></Label><Textarea name="address" placeholder="Enter complete residential address" rows={2} required /></div>
                   <div>
                     <Label>District <span className="text-red-500">*</span></Label>
-                    <Select name="district" value={district} onValueChange={(val: string) => { setDistrict(val); setBlock(""); }} required>
+                    <Select name="district" value={district} onValueChange={(val: string) => { setDistrict(val); setBlock(""); setIcdsProject(""); setAnganwadiCenter(""); }} required>
                       <SelectTrigger><SelectValue placeholder="Select District" /></SelectTrigger>
                       <SelectContent>{masterData.districts.map((dist: DropdownItem) => (<SelectItem key={dist.id} value={dist.id.toString()}>{dist.name}</SelectItem>))}</SelectContent>
                     </Select>
                   </div>
                   <div>
                     <Label>Block <span className="text-red-500">*</span></Label>
-                    <Select name="block" value={block} onValueChange={setBlock} disabled={!district} required>
+                    <Select name="block" value={block} onValueChange={(val: string) => { setBlock(val); setIcdsProject(""); setAnganwadiCenter(""); }} disabled={!district} required>
                       <SelectTrigger><SelectValue placeholder={district ? "Select Block" : "Select District First"} /></SelectTrigger>
                       <SelectContent>{filteredBlocks.map((b: DropdownItem) => (<SelectItem key={b.id} value={b.id.toString()}>{b.name}</SelectItem>))}</SelectContent>
                     </Select>
@@ -5625,16 +5659,16 @@ export default function ChildRegistration() {
                   <div><Label>Village <span className="text-red-500">*</span></Label><Input name="village" placeholder="Enter Village" required /></div>
                   <div>
                     <Label>ICDS Project <span className="text-red-500">*</span></Label>
-                    <Select name="icdsProject" required>
-                      <SelectTrigger><SelectValue placeholder="Select Project" /></SelectTrigger>
-                      <SelectContent>{masterData.icdsProjects.map((project: DropdownItem) => (<SelectItem key={project.id} value={project.id.toString()}>{project.name}</SelectItem>))}</SelectContent>
+                    <Select name="icdsProject" value={icdsProject} onValueChange={(val: string) => { setIcdsProject(val); setAnganwadiCenter(""); }} disabled={!block} required>
+                      <SelectTrigger><SelectValue placeholder={block ? "Select Project" : "Select Block First"} /></SelectTrigger>
+                      <SelectContent>{filteredIcds.map((project: DropdownItem) => (<SelectItem key={project.id} value={project.id.toString()}>{project.name}</SelectItem>))}</SelectContent>
                     </Select>
                   </div>
                   <div className="lg:col-span-2">
                     <Label>Anganwadi Center <span className="text-red-500">*</span></Label>
-                    <Select name="anganwadiCenter" required>
-                      <SelectTrigger><SelectValue placeholder="Select Center" /></SelectTrigger>
-                      <SelectContent>{masterData.anganwadis.map((center: DropdownItem) => (<SelectItem key={center.id} value={center.id.toString()}>{center.name}</SelectItem>))}</SelectContent>
+                    <Select name="anganwadiCenter" value={anganwadiCenter} onValueChange={setAnganwadiCenter} disabled={!block || anganwadiLoading || (anganwadiNeedsIcds && !icdsProject)} required>
+                      <SelectTrigger><SelectValue placeholder={!block ? "Select Block First" : anganwadiLoading ? "Loading centres..." : anganwadiNeedsIcds && !icdsProject ? "Select ICDS Project First" : anganwadiOptions.length ? "Select Center" : "No centres found"} /></SelectTrigger>
+                      <SelectContent>{anganwadiOptions.map((center: DropdownItem) => (<SelectItem key={center.id} value={center.id.toString()}>{center.name}</SelectItem>))}</SelectContent>
                     </Select>
                   </div>
                 </div>

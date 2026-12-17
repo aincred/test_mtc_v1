@@ -825,9 +825,13 @@ export default function DischargeFormPage({ params }: { params: { id: string } }
                         Admission Hemoglobin (gm/dl)
                       </label>
                       <Input
+                        type="number"
+                        step="0.1"
+                        min="1"
+                        max="25"
+                        placeholder="Enter Hb"
                         value={admissionHemoglobin}
-                        readOnly
-                        className="bg-gray-50"
+                        onChange={(e) => setAdmissionHemoglobin(e.target.value)}
                       />
                     </div>
                     <div>

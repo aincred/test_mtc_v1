@@ -5018,34 +5018,19 @@ export default function DischargeDirectoryPage() {
   const [showFilters, setShowFilters] = useState(false);
   
   const [viewType, setViewType] = useState<"all" | "normal" | "samar">("all");
+  const [listView, setListView] = useState<"active" | "stale">("active");
 
   const [data, setData] = useState<Child[]>([]);
   const [filteredData, setFilteredData] = useState<Child[]>([]);
 
   // 1. Fetch data
   useEffect(() => {
+    const ac = new AbortController();
     const fetchPatients = async () => {
       setIsLoading(true);
       try {
-        let sessionData = sessionStorage.getItem("mtc_user");
-        let queryParams = "";
-
-        if (!sessionData) {
-          const defaultSession = { mtcId: "bundu", mtcName: "Bundu" };
-          sessionStorage.setItem("mtc_user", JSON.stringify(defaultSession));
-          queryParams = `?mtcId=bundu`;
-        } else {
-          try {
-            const user = JSON.parse(sessionData) as { mtcId?: string | number };
-            if (user.mtcId) {
-              queryParams = `?mtcId=${user.mtcId}`;
-            }
-          } catch {
-            console.error("Session parse error");
-          }
-        }
-
-        const response = await fetch(`/api/child-registration${queryParams}`, { cache: 'no-store' });
+        // MTC is resolved on the server from the session (no browser-supplied / default MTC).
+        const response = await fetch(`/api/child-registration?view=${listView}`, { cache: 'no-store', signal: ac.signal });
         if (!response.ok) throw new Error('Failed to fetch patients');
         const dbData = await response.json() as RawPatientItem[];
 
@@ -5070,6 +5055,7 @@ export default function DischargeDirectoryPage() {
         setData(mappedData);
         setFilteredData(mappedData);
       } catch (error) {
+        if ((error as Error)?.name === "AbortError") return;
         console.error("Error fetching data:", error);
         toast.error("Failed to load patient records from database.");
       } finally {
@@ -5078,7 +5064,8 @@ export default function DischargeDirectoryPage() {
     };
 
     fetchPatients();
-  }, []);
+    return () => ac.abort();
+  }, [listView]);
 
   // 2. Client-side filtering
   useEffect(() => {
@@ -5234,6 +5221,22 @@ export default function DischargeDirectoryPage() {
 
         {/* View Tabs - Scrollable horizontally on small phones */}
         <div className="overflow-x-auto custom-scrollbar pb-2 sm:pb-0">
+        {/* Active vs old open records (never discharged in the old system) */}
+        <div className="flex gap-2 items-center bg-white p-1.5 rounded-xl border border-gray-200 shadow-sm w-full lg:w-max">
+          <button
+            onClick={() => setListView("active")}
+            className={`whitespace-nowrap px-4 py-2 text-sm font-semibold rounded-lg transition-all ${listView === "active" ? "bg-emerald-600 text-white shadow" : "text-gray-600 hover:bg-gray-100"}`}
+          >
+            Current Admissions
+          </button>
+          <button
+            onClick={() => setListView("stale")}
+            className={`whitespace-nowrap px-4 py-2 text-sm font-semibold rounded-lg transition-all ${listView === "stale" ? "bg-amber-600 text-white shadow" : "text-gray-600 hover:bg-gray-100"}`}
+          >
+            Old Open Records (need closing)
+          </button>
+        </div>
+
           <div className="flex gap-2 items-center bg-white p-1.5 rounded-xl border border-slate-200 shadow-sm min-w-max w-fit">
             <button
               onClick={() => setViewType("all")}

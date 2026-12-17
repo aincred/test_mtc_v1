@@ -3,6 +3,8 @@
 import { usePathname } from "next/navigation";
 import Header from "@/app/_components/Header";
 import Footer from "@/app/_components/Footer";
+import { PageLoadingProvider } from "@/lib/page-loading";
+import { SitePrefsProvider } from "@/lib/site-i18n";
 
 export default function ConditionalLayout({
   children,
@@ -19,10 +21,12 @@ export default function ConditionalLayout({
     pathname.startsWith("/district-user");
 
   return (
-    <>
-      {!hideLayout && <Header />}
-      <main className="p-0">{children}</main>
-      {!hideLayout && <Footer />}
-    </>
+    <PageLoadingProvider>
+      <SitePrefsProvider active={!hideLayout}>
+        {!hideLayout && <Header />}
+        <main id="main-content" tabIndex={-1} className="p-0">{children}</main>
+        {!hideLayout && <Footer />}
+      </SitePrefsProvider>
+    </PageLoadingProvider>
   );
 }

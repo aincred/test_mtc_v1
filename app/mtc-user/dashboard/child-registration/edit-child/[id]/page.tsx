@@ -4408,6 +4408,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { fetchMasterDataCached } from "@/lib/master-data-client";
 import { useRouter, useParams } from "next/navigation";
 import { Clock, Landmark, ClipboardCheck, MapPin, Activity, Stethoscope, Baby, ShieldCheck, ArrowLeft, Loader2, Lock } from "lucide-react";
 import toast, { Toaster } from "react-hot-toast";
@@ -4423,6 +4424,7 @@ interface DropdownItem {
   id: number | string;
   name: string;
   districtId?: number | string;
+  blockId?: number | string;
 }
 
 interface MasterDataState {
@@ -4451,6 +4453,8 @@ interface ChildDataPayload {
   block?: number | string;
   icdsProject?: number | string;
   anganwadiCenter?: number | string;
+  anganwadiName?: string | null;
+  icdsProjectName?: string | null;
   dateOfBirth?: string;
   admissionDate?: string;
   admissionTime?: string;
@@ -4679,6 +4683,10 @@ export default function EditChildRegistration() {
   const [block, setBlock] = useState("");
   const [icdsProject, setIcdsProject] = useState("");
   const [anganwadiCenter, setAnganwadiCenter] = useState("");
+  // The centre / ICDS project saved on the child (id + name). Always kept selectable, even if the
+  // block/ICDS-filtered dropdown list does not contain it (this is what made the field look empty).
+  const [savedAwd, setSavedAwd] = useState<{ id: string; name: string } | null>(null);
+  const [savedIcds, setSavedIcds] = useState<{ id: string; name: string } | null>(null);
   const [relationship, setRelationship] = useState("");
   
   const [admissionOdema, setAdmissionOdema] = useState("");
@@ -4705,7 +4713,7 @@ export default function EditChildRegistration() {
     // Fetch Master Data
     const fetchMasterData = async () => {
       try {
-        const response = await fetch('/api/master-data');
+        const response = await fetchMasterDataCached();
         if (response.ok) {
           const data = await response.json();
           setMasterData(prev => ({ ...prev, ...data }));
@@ -4732,6 +4740,8 @@ export default function EditChildRegistration() {
           setBlock(patient.block?.toString() || "");
           setIcdsProject(patient.icdsProject?.toString() || "");
           setAnganwadiCenter(patient.anganwadiCenter?.toString() || "");
+          setSavedAwd(patient.anganwadiCenter && patient.anganwadiName ? { id: patient.anganwadiCenter.toString(), name: patient.anganwadiName } : null);
+          setSavedIcds(patient.icdsProject && patient.icdsProjectName ? { id: patient.icdsProject.toString(), name: patient.icdsProjectName } : null);
           
           setDateOfBirth(patient.dateOfBirth || "");
           setAdmissionDate(patient.admissionDate || "");
@@ -4825,6 +4835,45 @@ export default function EditChildRegistration() {
   const filteredBlocks = (masterData.blocks || []).filter((b: DropdownItem) => 
     !district || b.districtId?.toString() === district
   );
+
+  // --- Anganwadi centres load per block (and ICDS project), not as one huge list ---
+  const [anganwadiOptions, setAnganwadiOptions] = useState<DropdownItem[]>([]);
+  const [anganwadiLoading, setAnganwadiLoading] = useState(false);
+  const [anganwadiNeedsIcds, setAnganwadiNeedsIcds] = useState(false);
+  useEffect(() => {
+    if (!block) { setAnganwadiOptions([]); setAnganwadiNeedsIcds(false); return; }
+    const ctrl = new AbortController();
+    setAnganwadiLoading(true);
+    const qs = new URLSearchParams({ blockId: block });
+    if (icdsProject) qs.set("icdsId", icdsProject);
+    fetch(`/api/anganwadis?${qs.toString()}`, { signal: ctrl.signal })
+      .then(r => (r.ok ? r.json() : Promise.reject(new Error("bad response"))))
+      .then((d: { items?: DropdownItem[]; needsIcds?: boolean }) => {
+        setAnganwadiOptions(d.items || []);
+        setAnganwadiNeedsIcds(!!d.needsIcds);
+      })
+      .catch((e: unknown) => {
+        if ((e as { name?: string })?.name !== "AbortError") toast.error("Failed to load anganwadi centres.");
+      })
+      .finally(() => { if (!ctrl.signal.aborted) setAnganwadiLoading(false); });
+    return () => ctrl.abort();
+  }, [block, icdsProject]);
+
+  // ICDS projects narrowed to the chosen block (or district when the table only links to district)
+  const narrowedIcds = (masterData.icdsProjects || []).filter((p: DropdownItem) =>
+    block && p.blockId != null ? p.blockId.toString() === block
+    : district && p.districtId != null ? p.districtId.toString() === district
+    : true
+  );
+  // Make sure the child's saved ICDS project / anganwadi centre is in the list while it is still the selected value.
+  const filteredIcds: DropdownItem[] =
+    savedIcds && icdsProject === savedIcds.id && !narrowedIcds.some((p) => p.id.toString() === savedIcds.id)
+      ? [{ id: savedIcds.id, name: savedIcds.name }, ...narrowedIcds]
+      : narrowedIcds;
+  const awdChoices: DropdownItem[] =
+    savedAwd && anganwadiCenter === savedAwd.id && !anganwadiOptions.some((c) => c.id.toString() === savedAwd.id)
+      ? [{ id: savedAwd.id, name: savedAwd.name }, ...anganwadiOptions]
+      : anganwadiOptions;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -5160,7 +5209,7 @@ export default function EditChildRegistration() {
                       value={district} 
                       onValueChange={(val: string) => {
                         setDistrict(val);
-                        setBlock(""); 
+                        setBlock(""); setIcdsProject(""); setAnganwadiCenter("");
                       }} 
                       required
                     >
@@ -5175,7 +5224,7 @@ export default function EditChildRegistration() {
                     <Select 
                       name="block" 
                       value={block} 
-                      onValueChange={setBlock}
+                      onValueChange={(val: string) => { setBlock(val); setIcdsProject(""); setAnganwadiCenter(""); }}
                       disabled={!district} 
                     >
                       <SelectTrigger>
@@ -5192,19 +5241,19 @@ export default function EditChildRegistration() {
                   </div>
                   <div>
                     <Label>ICDS Project</Label>
-                    <Select name="icdsProject" value={icdsProject} onValueChange={setIcdsProject}>
-                      <SelectTrigger><SelectValue placeholder="Select Project" /></SelectTrigger>
+                    <Select name="icdsProject" value={icdsProject} onValueChange={(val: string) => { setIcdsProject(val); setAnganwadiCenter(""); }} disabled={!block}>
+                      <SelectTrigger><SelectValue placeholder={block ? "Select Project" : "Select Block First"} /></SelectTrigger>
                       <SelectContent>
-                        {masterData.icdsProjects.map((project: DropdownItem) => (<SelectItem key={project.id} value={project.id.toString()}>{project.name}</SelectItem>))}
+                        {filteredIcds.map((project: DropdownItem) => (<SelectItem key={project.id} value={project.id.toString()}>{project.name}</SelectItem>))}
                       </SelectContent>
                     </Select>
                   </div>
                   <div className="lg:col-span-2">
                     <Label>Anganwadi Center</Label>
-                    <Select name="anganwadiCenter" value={anganwadiCenter} onValueChange={setAnganwadiCenter}>
-                      <SelectTrigger><SelectValue placeholder="Select Center" /></SelectTrigger>
+                    <Select name="anganwadiCenter" value={anganwadiCenter} onValueChange={setAnganwadiCenter} disabled={!block || (anganwadiNeedsIcds && !icdsProject)}>
+                      <SelectTrigger><SelectValue placeholder={!block ? "Select Block First" : anganwadiLoading ? "Loading centres..." : anganwadiNeedsIcds && !icdsProject ? "Select ICDS Project First" : awdChoices.length ? "Select Center" : "No centres found"} /></SelectTrigger>
                       <SelectContent>
-                        {masterData.anganwadis.map((center: DropdownItem) => (<SelectItem key={center.id} value={center.id.toString()}>{center.name}</SelectItem>))}
+                        {awdChoices.map((center: DropdownItem) => (<SelectItem key={center.id} value={center.id.toString()}>{center.name}</SelectItem>))}
                       </SelectContent>
                     </Select>
                   </div>

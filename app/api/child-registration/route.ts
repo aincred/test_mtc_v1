@@ -1888,6 +1888,7 @@
 
 import { NextResponse } from 'next/server';
 import { query } from '@/lib/db';
+import { resolveScope, effectiveMtcId, ACTIVE_WINDOW_DAYS, unauthorized } from '@/lib/auth-scope';
 
 export const dynamic = 'force-dynamic';
 
@@ -1900,40 +1901,61 @@ const parseNum = (val: unknown, isFloat = false) => {
 // --- GET: Fetch all active patients ---
 export async function GET(request: Request) {
   try {
+    const scope = await resolveScope();
+    if (scope.kind === 'none') return unauthorized(scope);
+
     const { searchParams } = new URL(request.url);
-    const mtcId = searchParams.get('mtcId');
+    const mtcId = effectiveMtcId(scope, searchParams.get('mtcId'));
+    // view=active (default): open admissions within the active window
+    // view=stale : open admissions older than the window (never closed - need review/closure)
+    // view=all   : every open admission
+    const view = ['active', 'stale', 'all'].includes(searchParams.get('view') ?? '') ? searchParams.get('view')! : 'active';
+    const limit = Math.min(Math.max(parseInt(searchParams.get('limit') ?? '0', 10) || 0, 0), 2000);
+    const offset = Math.max(parseInt(searchParams.get('offset') ?? '0', 10) || 0, 0);
 
+    const where: string[] = ['discharge_date IS NULL'];
+    const values: (string | number)[] = [];
+    if (mtcId !== null) { values.push(mtcId); where.push(`mtc_id = $${values.length}`); }
+    values.push(ACTIVE_WINDOW_DAYS);
+    const win = `$${values.length}::int`;
+    if (view === 'active') where.push(`admission_date >= CURRENT_DATE - ${win}`);
+    if (view === 'stale') where.push(`admission_date < CURRENT_DATE - ${win}`);
+
+    const base = `FROM mtc_child_master WHERE ${where.join(' AND ')}`;
     let sqlText = `
-      SELECT 
-        registration_id, sam_no, child_full_name, mother_name, father_name, guardian_name, 
-        TO_CHAR(dob, 'YYYY-MM-DD') as dob, admission_weight_kg, length_height_cm, 
-        TO_CHAR(admission_date, 'YYYY-MM-DD') as admission_date, discharge_date,
-        is_samar_registered, samar_uuid
-      FROM mtc_child_master
-      WHERE discharge_date IS NULL
-    `;
-    
-    const values: (string | number | boolean | null)[] = [];
+      SELECT registration_id, sam_no, child_full_name, mother_name, father_name, guardian_name,
+             TO_CHAR(dob, 'YYYY-MM-DD') AS dob, admission_weight_kg, length_height_cm,
+             TO_CHAR(admission_date, 'YYYY-MM-DD') AS admission_date, discharge_date,
+             is_samar_registered, samar_uuid
+      ${base}
+      ORDER BY admission_date DESC, registration_id DESC`;
+    const rowValues = [...values];
+    if (limit) { rowValues.push(limit, offset); sqlText += ` LIMIT $${rowValues.length - 1} OFFSET $${rowValues.length}`; }
 
-    if (mtcId) {
-      sqlText += ` AND mtc_id = $1`;
-      values.push(parseInt(mtcId, 10));
-    }
-
-    sqlText += ` ORDER BY admission_date DESC, registration_id DESC`;
-
-    const result = await query(sqlText, values);
-    return NextResponse.json(result.rows, { status: 200 });
+    const [result, total] = await Promise.all([
+      query(sqlText, rowValues),
+      limit ? query<{ n: string }>(`SELECT COUNT(*) AS n ${base}`, values) : Promise.resolve(null),
+    ]);
+    return NextResponse.json(result.rows, {
+      status: 200,
+      headers: {
+        'Cache-Control': 'private, no-store',
+        'X-Total-Count': String(total ? total.rows[0].n : result.rows.length),
+      },
+    });
   } catch (error) {
     console.error('Fetch Patients Error:', error);
     return NextResponse.json({ error: 'Failed to fetch patients' }, { status: 500 });
   }
 }
 
-// --- POST: Save a newly registered child ---
 export async function POST(request: Request) {
   try {
+    const scope = await resolveScope();
+    if (scope.kind === 'none') return unauthorized(scope);
     const data = await request.json();
+    // MTC users can only register into their own centre (server decides, not the browser).
+    const mtcIdForInsert = scope.kind === 'mtc' ? scope.mtcId : parseNum(data.mtcId);
     
     const isCompFeeding = data.complementaryFeeding === "1";
 
@@ -1961,7 +1983,7 @@ export async function POST(request: Request) {
     `;
 
     const values = [
-      parseNum(data.mtcId), 
+      mtcIdForInsert, 
       data.samNumber, 
       data.isSamarRegistered || false,
       data.samarUuid || null,          
@@ -2010,6 +2032,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: true, id: result.rows[0].registration_id }, { status: 201 });
     
   } catch (error) {
+    // 23505 = unique violation (SAM number already registered, or a double-click / retry)
+    if ((error as { code?: string })?.code === '23505') {
+      return NextResponse.json({ error: 'This SAM number is already registered.' }, { status: 409 });
+    }
     console.error('Child Registration DB Error:', error);
     return NextResponse.json({ error: 'Failed to register child' }, { status: 500 });
   }
@@ -2018,6 +2044,10 @@ export async function POST(request: Request) {
 // --- DELETE: Remove a child record ---
 export async function DELETE(request: Request) {
   try {
+    const sc = await resolveScope();
+    if (sc.kind !== 'privileged' || sc.role !== 'admin') {
+      return NextResponse.json({ error: 'Not permitted' }, { status: sc.kind === 'none' ? 401 : 403 });
+    }
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
 

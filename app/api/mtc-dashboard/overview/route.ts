@@ -1,9 +1,10 @@
+import { cachedGet } from '@/lib/api-cache';
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(request: Request) {
+async function GET_impl(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
 
@@ -64,8 +65,7 @@ export async function GET(request: Request) {
       GROUP BY c.mtc_id, c.mtc_code, c.mtc_name, c.district, b.number_of_beds
       ORDER BY c.district ASC, c.mtc_name ASC
     `;
-    const centersRes = await query(centersSql, centersParams);
-
+    const centersP = query(centersSql, centersParams); // 3 independent queries run in parallel
     // 2. Aggregate KPI Stat Cards
     const kpiSql = `
       SELECT 
@@ -102,9 +102,8 @@ export async function GET(request: Request) {
       ${childWhereString}
     `;
 
-    const kpiRes = await query(kpiSql, childQueryParams);
-    const kpi = kpiRes.rows[0] || {};
-
+    const kpiP = query(kpiSql, childQueryParams);
+    
     // 3. Referral Sources
     const referralSql = `
       SELECT 
@@ -115,8 +114,9 @@ export async function GET(request: Request) {
       ${childWhereString}
       GROUP BY COALESCE(m.referred_by_id, 0)
     `;
-    const referralRes = await query(referralSql, childQueryParams);
-
+    const referralP = query(referralSql, childQueryParams);
+    const [centersRes, kpiRes, referralRes] = await Promise.all([centersP, kpiP, referralP]);
+    const kpi = kpiRes.rows[0] || {};
     const referralMap: Record<number, string> = {
       1: "Sahiya / ASHA",
       2: "Anganwadi (AWW)",
@@ -213,3 +213,6 @@ export async function GET(request: Request) {
     );
   }
 }
+
+// Short server-side cache (30 s) for this read-only report. See lib/api-cache.ts
+export const GET = cachedGet(GET_impl, 30);

@@ -171,3 +171,17 @@
     stroke-dashoffset: 0;
   }
 }
+/* GIGW accessibility */
+html.hc main { filter: contrast(1.25); }
+html.hc .site-chrome, html.hc .site-chrome :not(img, iframe) {
+  background: #000 !important;
+  color: #fff !important;
+  border-color: #fff !important;
+}
+html.hc .site-chrome :is(a, button) { color: #ff0 !important; }
+html.hc .site-chrome [aria-pressed="true"] { background: #ff0 !important; color: #000 !important; }
+html.hc .site-chrome .border-transparent { border-color: transparent !important; }
+html.hc .site-brand img { background: #fff !important; border-radius: 4px; }
+.site-chrome :focus-visible { outline: 3px solid #fbbf24; outline-offset: -3px; }
+.site-brand :focus-visible { outline-color: #4c1d95; }
+html { scroll-padding-top: 4rem; }

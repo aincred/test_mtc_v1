@@ -1,139 +1,27 @@
-// // import { NextResponse } from 'next/server';
-// // import { query } from '@/lib/db';
-
-// // export async function GET(request: Request, { params }: { params: { id: string } }) {
-// //   try {
-// //     const sqlText = `
-// //       SELECT 
-// //         staff_id AS id, district_name AS "districtName", mtc_name AS "mtcName", 
-// //         name, designation_id::text AS "designationId", mobile, email, 
-// //         TO_CHAR(joining_date, 'YYYY-MM-DD') AS "joiningDate",
-// //         fsam_training AS "fsamTraining", 
-// //         TO_CHAR(fsam_training_date, 'YYYY-MM-DD') AS "fsamTrainingDate",
-// //         refresher_training AS "refresherTraining", 
-// //         TO_CHAR(refresher_training_date, 'YYYY-MM-DD') AS "refresherTrainingDate",
-// //         status
-// //       FROM mtc_staff_details
-// //       WHERE staff_id = $1
-// //     `;
-    
-// //     const result = await query(sqlText, [parseInt(params.id)]);
-    
-// //     if (result.rows.length === 0) {
-// //       return NextResponse.json({ error: 'Staff not found' }, { status: 404 });
-// //     }
-
-// //     return NextResponse.json(result.rows[0], { status: 200 });
-// //   } catch (error) {
-// //     console.error('Fetch Staff Error:', error);
-// //     return NextResponse.json({ error: 'Failed to fetch staff' }, { status: 500 });
-// //   }
-// // }
-
-// // export async function PUT(request: Request, { params }: { params: { id: string } }) {
-// //   try {
-// //     const data = await request.json();
-
-// //     const sqlText = `
-// //       UPDATE mtc_staff_details SET 
-// //         district_name = $1, mtc_name = $2, name = $3, designation_id = $4, 
-// //         mobile = $5, email = $6, joining_date = $7, fsam_training = $8, 
-// //         fsam_training_date = $9, refresher_training = $10, 
-// //         refresher_training_date = $11, status = $12
-// //       WHERE staff_id = $13
-// //       RETURNING staff_id;
-// //     `;
-
-// //     const values = [
-// //       data.districtName, data.mtcName, data.name, parseInt(data.designationId),
-// //       data.mobile, data.email, data.joiningDate || null,
-// //       data.fsamTraining, data.fsamTrainingDate || null,
-// //       data.refresherTraining, data.refresherTrainingDate || null,
-// //       data.status, parseInt(params.id)
-// //     ];
-
-// //     await query(sqlText, values);
-    
-// //     return NextResponse.json({ success: true, message: "Staff updated successfully" }, { status: 200 });
-// //   } catch (error) {
-// //     console.error('Update Staff Error:', error);
-// //     return NextResponse.json({ error: 'Failed to update staff' }, { status: 500 });
-// //   }
-// // }
-
-
-// import { NextResponse } from 'next/server';
-// import { query } from '@/lib/db';
-
-// export async function GET(request: Request, { params }: { params: { id: string } }) {
-//   try {
-//     const sqlText = `
-//       SELECT 
-//         staff_id AS id, district_name AS "districtName", mtc_name AS "mtcName", 
-//         name, designation_id::text AS "designationId", mobile, email, 
-//         TO_CHAR(joining_date, 'YYYY-MM-DD') AS "joiningDate",
-//         fsam_training AS "fsamTraining", 
-//         TO_CHAR(fsam_training_date, 'YYYY-MM-DD') AS "fsamTrainingDate",
-//         refresher_training AS "refresherTraining", 
-//         TO_CHAR(refresher_training_date, 'YYYY-MM-DD') AS "refresherTrainingDate",
-//         status
-//       FROM mtc_staff_details
-//       WHERE staff_id = $1
-//     `;
-//     const result = await query(sqlText, [parseInt(params.id)]);
-//     if (result.rows.length === 0) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-//     return NextResponse.json(result.rows[0], { status: 200 });
-//   } catch (error) {
-//     return NextResponse.json({ error: 'Failed to fetch' }, { status: 500 });
-//   }
-// }
-
-// export async function PUT(request: Request, { params }: { params: { id: string } }) {
-//   try {
-//     const data = await request.json();
-//     const sqlText = `
-//       UPDATE mtc_staff_details SET 
-//         district_name = $1, mtc_name = $2, name = $3, designation_id = $4, 
-//         mobile = $5, email = $6, joining_date = $7, fsam_training = $8, 
-//         fsam_training_date = $9, refresher_training = $10, 
-//         refresher_training_date = $11, status = $12
-//       WHERE staff_id = $13
-//       RETURNING staff_id;
-//     `;
-//     const values = [
-//       data.districtName, data.mtcName, data.name, parseInt(data.designationId),
-//       data.mobile, data.email, data.joiningDate || null, data.fsamTraining, 
-//       data.fsamTrainingDate || null, data.refresherTraining, 
-//       data.refresherTrainingDate || null, data.status, parseInt(params.id)
-//     ];
-//     await query(sqlText, values);
-//     return NextResponse.json({ success: true }, { status: 200 });
-//   } catch (error) {
-//     return NextResponse.json({ error: 'Failed to update' }, { status: 500 });
-//   }
-// }
-
-// // --- DELETE: Remove a staff member ---
-// export async function DELETE(request: Request, { params }: { params: { id: string } }) {
-//   try {
-//     const sqlText = `DELETE FROM mtc_staff_details WHERE staff_id = $1 RETURNING staff_id`;
-//     const result = await query(sqlText, [parseInt(params.id)]);
-    
-//     if (result.rowCount === 0) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-//     return NextResponse.json({ success: true }, { status: 200 });
-//   } catch (error) {
-//     return NextResponse.json({ error: 'Failed to delete' }, { status: 500 });
-//   }
-// }
 
 import { NextResponse } from 'next/server';
 import { query } from '@/lib/db';
+import { resolveScope, unauthorized, type Scope } from '@/lib/auth-scope';
+
+// Staff row must belong to the caller's centre (admin may touch any; state/district read only).
+async function staffAllowed(scope: Scope, id: string, write: boolean): Promise<NextResponse | null> {
+  if (scope.kind === 'none') return unauthorized(scope);
+  const sid = parseInt(id, 10);
+  if (!Number.isFinite(sid)) return NextResponse.json({ error: 'Invalid staff id' }, { status: 400 });
+  if (scope.kind === 'privileged') {
+    return write && scope.role !== 'admin' ? NextResponse.json({ error: 'Read-only access' }, { status: 403 }) : null;
+  }
+  const r = await query(`SELECT 1 FROM mtc_staff WHERE id = $1 AND mtc_id = $2`, [sid, scope.mtcId]);
+  return r.rows.length ? null : NextResponse.json({ error: 'Staff member not found' }, { status: 404 });
+}
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
+    const denied = await staffAllowed(await resolveScope(), id, false);
+    if (denied) return denied;
     const sqlText = `SELECT * FROM mtc_staff WHERE id = $1`;
     const result = await query(sqlText, [id]);
 
@@ -171,6 +59,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
+    const denied = await staffAllowed(await resolveScope(), id, true);
+    if (denied) return denied;
     const data = await request.json();
 
     const sqlText = `
@@ -207,6 +97,8 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
+    const denied = await staffAllowed(await resolveScope(), id, true);
+    if (denied) return denied;
     const sqlText = `DELETE FROM mtc_staff WHERE id = $1 RETURNING id`;
     const result = await query(sqlText, [id]);
 

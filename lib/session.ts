@@ -57,8 +57,18 @@ export async function createSession(role: SessionRole, userKey: unknown) {
   return sid;
 }
 
+// In-memory cache of validated sessions (per Node process). Avoids a DB hit on every
+// 15s poll / focus event. A newer login elsewhere is noticed within CACHE_TTL_MS.
+const CACHE_TTL_MS = 20_000;
+const CACHE_MAX = 50_000;
+const okCache = new Map<string, number>(); // `${role}:${sid}` -> expiry ms
+
 export async function isSessionValid(role: SessionRole, sid: string | undefined) {
   if (!sid) return false;
+  const key = `${role}:${sid}`;
+  const hit = okCache.get(key);
+  if (hit && hit > Date.now()) return true;
+  okCache.delete(key);
   await ensureTable();
   const r = await query(
     `SELECT 1 FROM mtc_sessions
@@ -66,11 +76,38 @@ export async function isSessionValid(role: SessionRole, sid: string | undefined)
        AND created_at > NOW() - INTERVAL '${MAX_AGE_HOURS} hours'`,
     [sid, role]
   );
-  return r.rows.length > 0;
+  const valid = r.rows.length > 0;
+  if (valid) {
+    if (okCache.size >= CACHE_MAX) okCache.clear();
+    okCache.set(key, Date.now() + CACHE_TTL_MS);
+  }
+  return valid;
 }
 
 export async function destroySession(role: SessionRole, sid: string | undefined) {
   if (!sid) return;
+  okCache.delete(`${role}:${sid}`);
   await ensureTable();
   await query(`DELETE FROM mtc_sessions WHERE session_id = $1 AND role = $2`, [sid, role]);
+}
+
+/** Returns the account key (user id) behind a valid session, or null. Never trusts client input. */
+const keyCache = new Map<string, { k: string; exp: number }>();
+export async function getSessionUserKey(role: SessionRole, sid: string | undefined): Promise<string | null> {
+  if (!sid) return null;
+  const ck = `${role}:${sid}`;
+  const hit = keyCache.get(ck);
+  if (hit && hit.exp > Date.now()) return hit.k;
+  keyCache.delete(ck);
+  await ensureTable();
+  const r = await query<{ user_key: string }>(
+    `SELECT user_key FROM mtc_sessions
+     WHERE session_id = $1 AND role = $2
+       AND created_at > NOW() - INTERVAL '${MAX_AGE_HOURS} hours'`,
+    [sid, role]
+  );
+  if (!r.rows.length) return null;
+  if (keyCache.size >= CACHE_MAX) keyCache.clear();
+  keyCache.set(ck, { k: r.rows[0].user_key, exp: Date.now() + CACHE_TTL_MS });
+  return r.rows[0].user_key;
 }

@@ -1,8 +1,9 @@
+import { cachedGet } from '@/lib/api-cache';
 import { NextResponse } from "next/server";
 // Replace this with your actual database client (e.g., db from "@/lib/db", prisma, or pool)
 import { query } from "@/lib/db"; 
 
-export async function GET() {
+async function GET_impl() {
   try {
     // 1. Fetch KPI metrics
     const statsResult = await query(`
@@ -54,3 +55,6 @@ export async function GET() {
     );
   }
 }
+
+// Short server-side cache (30 s) for this read-only report. See lib/api-cache.ts
+export const GET = cachedGet(GET_impl, 30);

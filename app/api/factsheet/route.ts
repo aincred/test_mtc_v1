@@ -250,6 +250,7 @@
 //   }
 // }
 
+import { cachedGet } from '@/lib/api-cache';
 import { NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 
@@ -263,7 +264,7 @@ interface FactsheetChildRow {
   admission_date: string | number | Date | null;
 }
 
-export async function GET(request: Request) {
+async function GET_impl(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     
@@ -382,3 +383,6 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Failed to generate factsheet' }, { status: 500 });
   }
 }
+
+// Short server-side cache (30 s) for this read-only report. See lib/api-cache.ts
+export const GET = cachedGet(GET_impl, 30);

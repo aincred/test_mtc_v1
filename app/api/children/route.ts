@@ -1,16 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@/lib/db';
+import { resolveScope, effectiveMtcId, unauthorized } from '@/lib/auth-scope';
 
 const TABLE_NAME = 'child_records';
 
 export async function GET(req: NextRequest) {
   try {
+    const scope = await resolveScope();
+    if (scope.kind === 'none') return unauthorized(scope);
     const { searchParams } = new URL(req.url);
 
     const fromDate = searchParams.get('fromDate');
     const toDate = searchParams.get('toDate');
     const districtId = searchParams.get('districtId');
-    const mtcId = searchParams.get('mtcId');
+    const mtcId = effectiveMtcId(scope, searchParams.get('mtcId'));
     const recordNo = searchParams.get('recordNo');
     const samNo = searchParams.get('samNo');
     const childName = searchParams.get('childName');
@@ -30,8 +33,8 @@ export async function GET(req: NextRequest) {
       values.push(parseInt(districtId, 10));
       conditions.push(`district_id = $${values.length}`);
     }
-    if (mtcId) {
-      values.push(parseInt(mtcId, 10));
+    if (mtcId !== null) {
+      values.push(mtcId);
       conditions.push(`mtc_id = $${values.length}`);
     }
     if (recordNo) {

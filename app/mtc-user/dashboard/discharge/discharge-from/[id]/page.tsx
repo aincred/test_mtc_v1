@@ -6456,6 +6456,7 @@ export default function DischargeFormPage({ params }: { params: Promise<{ id: st
   const [dischargeEdema, setDischargeEdema] = useState("");
   
   const [hemoglobinMother, setHemoglobinMother] = useState("");
+  const [admissionHb, setAdmissionHb] = useState(""); // typed by hand; pre-filled from the admission record when present
   const [ifaGivenToMother, setIfaGivenToMother] = useState("0");
   const [motherPayment, setMotherPayment] = useState("0");
   const [ifaSyrup, setIfaSyrup] = useState("0");
@@ -6489,6 +6490,7 @@ export default function DischargeFormPage({ params }: { params: Promise<{ id: st
           };
           
           setChild(mappedData);
+          setAdmissionHb(result.data.AdmissionHemoglobin != null ? String(result.data.AdmissionHemoglobin) : "");
           
           if (result.data.AdmissionDate) {
              calculateTotalStay(result.data.AdmissionDate, new Date().toISOString().split('T')[0]);
@@ -6615,6 +6617,15 @@ export default function DischargeFormPage({ params }: { params: Promise<{ id: st
         toast.error("Please enter Mother's Hemoglobin");
         return;
     }
+    const hbOk = (v: string) => { const n = parseFloat(v); return n >= 1 && n <= 25; };
+    if (!hbOk(hemoglobinMother)) {
+        toast.error("Mother's Hemoglobin must be between 1 and 25 gm/dl");
+        return;
+    }
+    if (admissionHb.trim() !== "" && !hbOk(admissionHb)) {
+        toast.error("Admission Hemoglobin must be between 1 and 25 gm/dl");
+        return;
+    }
     
     if (child?.AdmissionEdema && child.AdmissionEdema.trim() !== "No" && !minimumWeight) {
         toast.error("Please enter Minimum Weight");
@@ -6639,6 +6650,7 @@ export default function DischargeFormPage({ params }: { params: Promise<{ id: st
         MotherWages: parseInt(motherPayment),
         IFAToMotherSyrup: parseInt(ifaSyrup),
         HemoglobinMother: parseFloat(hemoglobinMother),
+        AdmissionHemoglobin: admissionHb.trim() !== "" ? parseFloat(admissionHb) : null,
         DischargeImage: null,
         TotalStay: parseInt(totalStay), 
         MinimumWeight: minimumWeight ? parseFloat(minimumWeight) : null
@@ -6857,7 +6869,13 @@ export default function DischargeFormPage({ params }: { params: Promise<{ id: st
                     </div>
                     <div>
                         <label className="text-sm font-medium text-slate-700">Adm. Hemoglobin (gm/dl)</label>
-                        <Input value={child.AdmissionHemoglobin ?? "N/A"} readOnly className="bg-slate-100 border-transparent text-slate-700 font-medium mt-1 focus-visible:ring-0" />
+                        <Input
+                            type="number" step="0.1" min="1" max="25" inputMode="decimal"
+                            placeholder="Enter Hb"
+                            value={admissionHb}
+                            onChange={(e) => setAdmissionHb(e.target.value)}
+                            className="mt-1 focus-visible:ring-blue-500 border-slate-200"
+                        />
                     </div>
                     <div>
                         <label className="text-sm font-medium text-slate-700">Mother&apos;s Hb (gm/dl) <span className="text-red-500">*</span></label>

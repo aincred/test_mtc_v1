@@ -85,6 +85,7 @@
 //   }
 // }
 
+import { cachedGet } from '@/lib/api-cache';
 import { NextResponse } from 'next/server';
 import { query } from '@/lib/db'; 
 
@@ -96,7 +97,7 @@ interface MtcCenterRow {
   code: string | null;
 }
 
-export async function GET() {
+async function GET_impl() {
   try {
     // 1. Fetch MTC Centers with explicit generic interface typing
     const centersRes = await query<MtcCenterRow>(`
@@ -132,3 +133,6 @@ export async function GET() {
     }, { status: 500 });
   }
 }
+
+// Short server-side cache (30 s) for this read-only report. See lib/api-cache.ts
+export const GET = cachedGet(GET_impl, 30);

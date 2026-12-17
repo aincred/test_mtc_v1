@@ -488,6 +488,7 @@
 
 import { NextResponse } from 'next/server';
 import { query } from '@/lib/db';
+import { resolveScope } from '@/lib/auth-scope';
 
 export const dynamic = 'force-dynamic';
 
@@ -521,8 +522,16 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const scope = await resolveScope();
+    if (scope.kind === 'none') {
+      return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 });
+    }
     const { id } = await params;
+    if (!/^\d+$/.test(id)) {
+      return NextResponse.json({ success: false, message: 'Invalid child id' }, { status: 400 });
+    }
     const data = await request.json();
+    const mtcFilter = scope.kind === 'mtc' ? scope.mtcId : null;
 
     // =========================================================================
     // 1. UPDATE LOCAL POSTGRESQL DATABASE
@@ -542,8 +551,12 @@ export async function PUT(
         total_stay_days = $11,
         minimum_weight_kg = $12,
         discharge_image_path = $13,
+        admission_hemoglobin = COALESCE($16::numeric, admission_hemoglobin),  -- typed by hand on the discharge form
         updated_at = CURRENT_TIMESTAMP
       WHERE registration_id = $14
+        AND discharge_date IS NULL                       -- never overwrite an existing discharge
+        AND ($15::int IS NULL OR mtc_id = $15::int)      -- MTC users: own centre only
+        AND $1::date >= admission_date::date             -- discharge cannot precede admission
       RETURNING registration_id;
     `;
 
@@ -561,13 +574,28 @@ export async function PUT(
       data.TotalStay,
       data.MinimumWeight,
       data.DischargeImage, 
-      id
+      id,
+      mtcFilter,
+      data.AdmissionHemoglobin === null || data.AdmissionHemoglobin === undefined || data.AdmissionHemoglobin === "" ? null : Number(data.AdmissionHemoglobin)
     ];
 
     const result = await query(updateSql, values);
 
     if (result.rowCount === 0) {
-      return NextResponse.json({ success: false, message: 'Child record not found' }, { status: 404 });
+      // Work out why, so the user gets a useful message instead of a generic failure.
+      const cur = await query<{ discharge_date: string | null; mtc_id: number | null; ok_date: boolean }>(
+        `SELECT discharge_date, mtc_id, ($1::date >= admission_date::date) AS ok_date
+           FROM mtc_child_master WHERE registration_id = $2`,
+        [data.DischargeDate, id]
+      );
+      const row = cur.rows[0];
+      if (!row || (mtcFilter !== null && Number(row.mtc_id) !== mtcFilter)) {
+        return NextResponse.json({ success: false, message: 'Child record not found' }, { status: 404 });
+      }
+      if (row.discharge_date) {
+        return NextResponse.json({ success: false, message: 'This child is already discharged.' }, { status: 409 });
+      }
+      return NextResponse.json({ success: false, message: 'Discharge date cannot be before the admission date.' }, { status: 400 });
     }
 
     // =========================================================================
@@ -634,7 +662,8 @@ export async function PUT(
               headers: {
                 "Content-Type": "application/json; charset=utf-8",
               },
-              body: JSON.stringify(saamarPayload) 
+              body: JSON.stringify(saamarPayload),
+              signal: AbortSignal.timeout(8000) // a slow SAAMAR server must not hang the request
             });
 
             if (saamarResponse.ok) {

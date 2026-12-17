@@ -1,3 +1,4 @@
+import { cachedGet } from '@/lib/api-cache';
 import { NextResponse } from 'next/server';
 import { query } from '@/lib/db';
 
@@ -18,7 +19,7 @@ interface FollowUpQueryRow {
   fu4_date: string | null;
 }
 
-export async function GET(request: Request) {
+async function GET_impl(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const rangeType = searchParams.get('rangeType') || 'daily';
@@ -163,3 +164,6 @@ export async function GET(request: Request) {
     );
   }
 }
+
+// Short server-side cache (30 s) for this read-only report. See lib/api-cache.ts
+export const GET = cachedGet(GET_impl, 30);

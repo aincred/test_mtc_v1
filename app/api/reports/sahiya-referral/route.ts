@@ -1,19 +1,21 @@
 import { NextResponse } from 'next/server';
 import { query } from '@/lib/db';
+import { resolveScope, effectiveMtcId, unauthorized } from '@/lib/auth-scope';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   try {
+    const scope = await resolveScope();
+    if (scope.kind === 'none') return unauthorized(scope);
     const { searchParams } = new URL(request.url);
+    const mtcId = effectiveMtcId(scope, searchParams.get('mtcId'));
     const fromDate = searchParams.get('fromDate');
     const toDate = searchParams.get('toDate');
 
     if (!fromDate || !toDate) {
       return NextResponse.json({ error: 'From Date and To Date are required' }, { status: 400 });
     }
-
-    // Query exclusively for Sahiya/Asha referrals (referred_by_id = 6)
     const sqlText = `
       SELECT 
         sam_no, 
@@ -27,10 +29,11 @@ export async function GET(request: Request) {
       WHERE referred_by_id = 6 
       AND admission_date >= $1::DATE 
       AND admission_date <= $2::DATE
+      ${mtcId !== null ? 'AND mtc_id = $3' : ''}
       ORDER BY admission_date DESC
     `;
 
-    const result = await query(sqlText, [fromDate, toDate]);
+    const result = await query(sqlText, mtcId !== null ? [fromDate, toDate, mtcId] : [fromDate, toDate]);
 
     return NextResponse.json({ success: true, data: result.rows }, { status: 200 });
 

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { SessionGuard } from "@/app/_components/session";
+import { ContentLoader } from "@/lib/page-loading";
 import SideNav from "@/app/state-user/__components/SideNav";
 import Header from "@/app/state-user/__components/Header";
 
@@ -41,8 +42,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         {/* FIXED → only pass setSidebarOpen */}
         <Header setSidebarOpen={setSidebarOpen} />
 
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 bg-gray-50">
+        <main className="relative flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 bg-gray-50">
           {children}
+          <ContentLoader />
         </main>
       </div>
     </div>

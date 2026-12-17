@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { clearSwr } from "@/lib/swr-cache";
 
 export type SessionRole = "admin" | "state" | "district" | "mtc";
 
@@ -18,6 +19,8 @@ const STORAGE_KEYS = ["mtc_user", "district_user", "userSession"];
 export async function endSession(role: SessionRole) {
   try {
     STORAGE_KEYS.forEach((k) => sessionStorage.removeItem(k));
+    // cached list data (see lib/swr-cache.ts) must not survive a logout
+    clearSwr();
     localStorage.removeItem("authToken");
   } catch {}
   try {
@@ -46,7 +49,7 @@ export function useEndSessionOnLoginPage(role: SessionRole) {
 
 /**
  * Put in a dashboard layout. Verifies the session on mount, when the tab regains
- * focus / is restored from bfcache, and every 15s. If the session is gone (logged
+ * focus / is restored from bfcache, and every 60s. If the session is gone (logged
  * out, or the account logged in somewhere else) the user is sent to the login page.
  */
 export function SessionGuard({ role, children }: { role: SessionRole; children: React.ReactNode }) {
@@ -71,7 +74,7 @@ export function SessionGuard({ role, children }: { role: SessionRole; children: 
       }
     };
     check();
-    const id = setInterval(check, 15000);
+    const id = setInterval(check, 60000);
     const onVisible = () => document.visibilityState === "visible" && check();
     const onShow = (e: PageTransitionEvent) => e.persisted && check();
     document.addEventListener("visibilitychange", onVisible);

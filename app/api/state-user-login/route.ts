@@ -59,7 +59,6 @@ export async function POST(request: Request) {
     const body = await request.json();
     const { username, password } = body;
 
-    console.log("--> [LOGIN ATTEMPT]:", { receivedUser: username });
 
     if (!username || !password) {
       return NextResponse.json(
@@ -81,7 +80,6 @@ export async function POST(request: Request) {
     const result = await query(sqlText, [cleanUsername]);
 
     if (!result.rows || result.rows.length === 0) {
-      console.log(`--> [LOGIN FAILED]: User "${cleanUsername}" was not found in public.mtc_state_user.`);
       return NextResponse.json(
         { error: 'Invalid username or password' }, 
         { status: 401 }
@@ -91,13 +89,7 @@ export async function POST(request: Request) {
     // Double-cast to resolve TS2352
     const user = result.rows[0] as unknown as StateUser;
 
-    console.log("--> [DB MATCH]:", {
-      dbUser: user.username,
-      passwordsMatch: String(user.password).trim() === cleanPassword
-    });
-
     if (String(user.password).trim() !== cleanPassword) {
-      console.log(`--> [LOGIN FAILED]: Password mismatch for user "${cleanUsername}".`);
       return NextResponse.json(
         { error: 'Invalid username or password' }, 
         { status: 401 }

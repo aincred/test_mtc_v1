@@ -263,12 +263,13 @@
 //   }
 // }
 
+import { cachedGet } from '@/lib/api-cache';
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(request: Request) {
+async function GET_impl(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const type = searchParams.get("type") || "Monthly";
@@ -363,3 +364,6 @@ export async function GET(request: Request) {
     );
   }
 }
+
+// Short server-side cache (30 s) for this read-only report. See lib/api-cache.ts
+export const GET = cachedGet(GET_impl, 30);
