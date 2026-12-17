@@ -1,5 +1,5 @@
 // app/api/anganwadis/route.ts
-// Anganwadi centres for ONE block (optionally narrowed to one ICDS project).
+// Anganwadi centres for ONE block (listed by block; icdsId is used only when no blockId is sent).
 //   GET /api/anganwadis?blockId=12            -> { filterBy:'block', items:[{id,name}] }
 //   GET /api/anganwadis?blockId=12&icdsId=5   -> narrowed to that ICDS project
 // The full anganwadi table is no longer sent with /api/master-data (it was the biggest part of that payload).
@@ -36,7 +36,8 @@ export async function GET(request: Request) {
         filterBy = 'block';
       }
     }
-    if (icdsId !== null && s.awdIcds) {
+    // The block decides the list; an ICDS project only narrows it when no block was given.
+    if (blockId === null && icdsId !== null && s.awdIcds) {
       where.push(`a.${s.awdIcds} = ${add(icdsId)}`);
       if (filterBy === 'none') filterBy = 'icds';
     }

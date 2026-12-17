@@ -4839,13 +4839,13 @@ export default function EditChildRegistration() {
   // --- Anganwadi centres load per block (and ICDS project), not as one huge list ---
   const [anganwadiOptions, setAnganwadiOptions] = useState<DropdownItem[]>([]);
   const [anganwadiLoading, setAnganwadiLoading] = useState(false);
-  const [anganwadiNeedsIcds, setAnganwadiNeedsIcds] = useState(false);
+  const [, setAnganwadiNeedsIcds] = useState(false);
   useEffect(() => {
     if (!block) { setAnganwadiOptions([]); setAnganwadiNeedsIcds(false); return; }
     const ctrl = new AbortController();
     setAnganwadiLoading(true);
+    // Centres are listed by BLOCK only - the ICDS project does not filter them.
     const qs = new URLSearchParams({ blockId: block });
-    if (icdsProject) qs.set("icdsId", icdsProject);
     fetch(`/api/anganwadis?${qs.toString()}`, { signal: ctrl.signal })
       .then(r => (r.ok ? r.json() : Promise.reject(new Error("bad response"))))
       .then((d: { items?: DropdownItem[]; needsIcds?: boolean }) => {
@@ -4857,7 +4857,7 @@ export default function EditChildRegistration() {
       })
       .finally(() => { if (!ctrl.signal.aborted) setAnganwadiLoading(false); });
     return () => ctrl.abort();
-  }, [block, icdsProject]);
+  }, [block]);
 
   // ICDS projects narrowed to the chosen block (or district when the table only links to district)
   const narrowedIcds = (masterData.icdsProjects || []).filter((p: DropdownItem) =>
@@ -5241,7 +5241,7 @@ export default function EditChildRegistration() {
                   </div>
                   <div>
                     <Label>ICDS Project</Label>
-                    <Select name="icdsProject" value={icdsProject} onValueChange={(val: string) => { setIcdsProject(val); setAnganwadiCenter(""); }} disabled={!block}>
+                    <Select name="icdsProject" value={icdsProject} onValueChange={setIcdsProject} disabled={!block}>
                       <SelectTrigger><SelectValue placeholder={block ? "Select Project" : "Select Block First"} /></SelectTrigger>
                       <SelectContent>
                         {filteredIcds.map((project: DropdownItem) => (<SelectItem key={project.id} value={project.id.toString()}>{project.name}</SelectItem>))}
@@ -5250,8 +5250,8 @@ export default function EditChildRegistration() {
                   </div>
                   <div className="lg:col-span-2">
                     <Label>Anganwadi Center</Label>
-                    <Select name="anganwadiCenter" value={anganwadiCenter} onValueChange={setAnganwadiCenter} disabled={!block || (anganwadiNeedsIcds && !icdsProject)}>
-                      <SelectTrigger><SelectValue placeholder={!block ? "Select Block First" : anganwadiLoading ? "Loading centres..." : anganwadiNeedsIcds && !icdsProject ? "Select ICDS Project First" : awdChoices.length ? "Select Center" : "No centres found"} /></SelectTrigger>
+                    <Select name="anganwadiCenter" value={anganwadiCenter} onValueChange={setAnganwadiCenter} disabled={!block || anganwadiLoading}>
+                      <SelectTrigger><SelectValue placeholder={!block ? "Select Block First" : anganwadiLoading ? "Loading centres..." : awdChoices.length ? "Select Center" : "No centres found"} /></SelectTrigger>
                       <SelectContent>
                         {awdChoices.map((center: DropdownItem) => (<SelectItem key={center.id} value={center.id.toString()}>{center.name}</SelectItem>))}
                       </SelectContent>
