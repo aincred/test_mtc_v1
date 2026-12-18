@@ -4890,6 +4890,11 @@ function cn(...inputs: ClassValue[]) {
 }
 
 // --- TypeScript Interfaces ---
+const isSahiyaAsha = (name?: string) => {
+  const n = (name || "").toLowerCase();
+  return (n.includes("sahiya") || n.includes("asha")) && !n.includes("opd");
+};
+
 interface DropdownItem {
   id: number | string;
   name: string;
@@ -5270,7 +5275,7 @@ export default function ChildRegistration() {
   }, [zScore]);
 
   useEffect(() => {
-    setShowAshaFields(referredBy === "6"); 
+    setShowAshaFields(isSahiyaAsha(masterData.referredBy.find((r: DropdownItem) => r.id.toString() === referredBy)?.name)); 
     
     if (!masterData.referredBy.length || !referredBy) return;
 

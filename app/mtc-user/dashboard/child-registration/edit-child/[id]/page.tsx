@@ -4420,6 +4420,11 @@ function cn(...inputs: ClassValue[]) {
 }
 
 // --- TypeScript Interfaces ---
+const isSahiyaAsha = (name?: string) => {
+  const n = (name || "").toLowerCase();
+  return (n.includes("sahiya") || n.includes("asha")) && !n.includes("opd");
+};
+
 interface DropdownItem {
   id: number | string;
   name: string;
@@ -4808,7 +4813,7 @@ export default function EditChildRegistration() {
 
   // --- Dependency Logic for Referral & SAAMAR ---
   useEffect(() => {
-    setShowAshaFields(referredBy === "6");
+    setShowAshaFields(isSahiyaAsha(masterData.referredBy.find((r: DropdownItem) => r.id.toString() === referredBy)?.name));
     
     if (!masterData.referredBy.length || !referredBy) return;
 
@@ -5027,11 +5032,11 @@ export default function EditChildRegistration() {
                   {showAshaFields && (
                     <>
                       <div>
-                        <Label>Name of Sahiya/Asha</Label>
+                        <Label>Name of Sahiya/Asha <span className="text-red-500">*</span></Label>
                         <Input name="referredByName" defaultValue={childData.referredByName || childData.parentName} placeholder="Enter Name" />
                       </div>
                       <div>
-                        <Label>Sahiya/Asha Mobile</Label>
+                        <Label>Sahiya/Asha Mobile <span className="text-red-500">*</span></Label>
                         <Input name="referredByMobile" defaultValue={childData.referredByMobile || childData.mobileNumber} type="tel" maxLength={10} pattern="[0-9]{10}" />
                       </div>
                     </>

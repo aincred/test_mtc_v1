@@ -41,7 +41,7 @@ function Dropdown({ label, items, buttonClass, align = "left" }: {
         <ChevronDown aria-hidden="true" className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
       {open && (
-        <ul className={`absolute top-full z-50 min-w-[240px] rounded-b-lg border-t-4 border-amber-500 bg-white p-1 shadow-xl ${align === "right" ? "right-0" : "left-0"}`}>
+        <ul className={`absolute top-full z-50 w-max min-w-[220px] max-w-[calc(100vw-2rem)] rounded-b-lg border-t-4 border-amber-500 bg-white p-1 shadow-xl left-0 ${align === "right" ? "sm:left-auto sm:right-0" : ""}`}>
           {items.map((i) => (
             <li key={i.href}>
               <Link href={i.href} onClick={() => setOpen(false)} className="block rounded-md px-4 py-3 text-sm font-medium text-slate-800 hover:bg-amber-50 hover:text-amber-900">
