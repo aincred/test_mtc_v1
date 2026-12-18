@@ -5324,12 +5324,29 @@ export default function ChildRegistration() {
     return () => ctrl.abort();
   }, [block]);
 
-  // ICDS projects narrowed to the chosen block (or district when the table only links to district)
-  const filteredIcds = (masterData.icdsProjects || []).filter((p: DropdownItem) =>
-    block && p.blockId != null ? p.blockId.toString() === block
-    : district && p.districtId != null ? p.districtId.toString() === district
-    : true
-  );
+  // ICDS projects narrowed to the chosen district AND block.
+  // The block is the source of truth for the district (mtc_block.district_id); a project's own
+  // district_id (which may use different numbering) is only a fallback when it has no block.
+  const icdsDistrictOf = (p: DropdownItem) => {
+    const bd = p.blockId != null ? (masterData.blocks || []).find((b: DropdownItem) => b.id.toString() === p.blockId!.toString())?.districtId : undefined;
+    return bd ?? p.districtId;
+  };
+  const filteredIcds = (masterData.icdsProjects || []).filter((p: DropdownItem) => {
+    if (!district) return false;
+    const pDistrict = icdsDistrictOf(p);
+    if (pDistrict != null && pDistrict.toString() !== district) return false;
+    // once a block is chosen, show only that block's projects (plus projects not tied to any block yet)
+    if (block && p.blockId != null && p.blockId.toString() !== block) return false;
+    return true;
+  });
+
+  const handleBlockChange = (val: string) => {
+    setBlock(val);
+    setAnganwadiCenter("");
+    // auto-pick the ICDS project when the block has exactly one, otherwise make the user choose
+    const inBlock = (masterData.icdsProjects || []).filter((p: DropdownItem) => p.blockId != null && p.blockId.toString() === val);
+    setIcdsProject(inBlock.length === 1 ? inBlock[0].id.toString() : "");
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -5656,7 +5673,7 @@ export default function ChildRegistration() {
                   </div>
                   <div>
                     <Label>Block <span className="text-red-500">*</span></Label>
-                    <Select name="block" value={block} onValueChange={(val: string) => { setBlock(val); setIcdsProject(""); setAnganwadiCenter(""); }} disabled={!district} required>
+                    <Select name="block" value={block} onValueChange={handleBlockChange} disabled={!district} required>
                       <SelectTrigger><SelectValue placeholder={district ? "Select Block" : "Select District First"} /></SelectTrigger>
                       <SelectContent>{filteredBlocks.map((b: DropdownItem) => (<SelectItem key={b.id} value={b.id.toString()}>{b.name}</SelectItem>))}</SelectContent>
                     </Select>
@@ -5664,8 +5681,8 @@ export default function ChildRegistration() {
                   <div><Label>Village <span className="text-red-500">*</span></Label><Input name="village" placeholder="Enter Village" required /></div>
                   <div>
                     <Label>ICDS Project <span className="text-red-500">*</span></Label>
-                    <Select name="icdsProject" value={icdsProject} onValueChange={setIcdsProject} disabled={!block} required>
-                      <SelectTrigger><SelectValue placeholder={block ? "Select Project" : "Select Block First"} /></SelectTrigger>
+                    <Select name="icdsProject" value={icdsProject} onValueChange={setIcdsProject} disabled={!district} required>
+                      <SelectTrigger><SelectValue placeholder={district ? "Select Project" : "Select District First"} /></SelectTrigger>
                       <SelectContent>{filteredIcds.map((project: DropdownItem) => (<SelectItem key={project.id} value={project.id.toString()}>{project.name}</SelectItem>))}</SelectContent>
                     </Select>
                   </div>

@@ -4864,12 +4864,21 @@ export default function EditChildRegistration() {
     return () => ctrl.abort();
   }, [block]);
 
-  // ICDS projects narrowed to the chosen block (or district when the table only links to district)
-  const narrowedIcds = (masterData.icdsProjects || []).filter((p: DropdownItem) =>
-    block && p.blockId != null ? p.blockId.toString() === block
-    : district && p.districtId != null ? p.districtId.toString() === district
-    : true
-  );
+  // ICDS projects narrowed to the chosen district AND block.
+  // The block is the source of truth for the district (mtc_block.district_id); a project's own
+  // district_id (which may use different numbering) is only a fallback when it has no block.
+  const icdsDistrictOf = (p: DropdownItem) => {
+    const bd = p.blockId != null ? (masterData.blocks || []).find((b: DropdownItem) => b.id.toString() === p.blockId!.toString())?.districtId : undefined;
+    return bd ?? p.districtId;
+  };
+  const narrowedIcds = (masterData.icdsProjects || []).filter((p: DropdownItem) => {
+    if (!district) return false;
+    const pDistrict = icdsDistrictOf(p);
+    if (pDistrict != null && pDistrict.toString() !== district) return false;
+    // once a block is chosen, show only that block's projects (plus projects not tied to any block yet)
+    if (block && p.blockId != null && p.blockId.toString() !== block) return false;
+    return true;
+  });
   // Make sure the child's saved ICDS project / anganwadi centre is in the list while it is still the selected value.
   const filteredIcds: DropdownItem[] =
     savedIcds && icdsProject === savedIcds.id && !narrowedIcds.some((p) => p.id.toString() === savedIcds.id)
@@ -4879,6 +4888,14 @@ export default function EditChildRegistration() {
     savedAwd && anganwadiCenter === savedAwd.id && !anganwadiOptions.some((c) => c.id.toString() === savedAwd.id)
       ? [{ id: savedAwd.id, name: savedAwd.name }, ...anganwadiOptions]
       : anganwadiOptions;
+
+  const handleBlockChange = (val: string) => {
+    setBlock(val);
+    setAnganwadiCenter("");
+    // auto-pick the ICDS project when the block has exactly one, otherwise make the user choose
+    const inBlock = (masterData.icdsProjects || []).filter((p: DropdownItem) => p.blockId != null && p.blockId.toString() === val);
+    setIcdsProject(inBlock.length === 1 ? inBlock[0].id.toString() : "");
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -5229,7 +5246,7 @@ export default function EditChildRegistration() {
                     <Select 
                       name="block" 
                       value={block} 
-                      onValueChange={(val: string) => { setBlock(val); setIcdsProject(""); setAnganwadiCenter(""); }}
+                      onValueChange={handleBlockChange}
                       disabled={!district} 
                     >
                       <SelectTrigger>
@@ -5246,8 +5263,8 @@ export default function EditChildRegistration() {
                   </div>
                   <div>
                     <Label>ICDS Project</Label>
-                    <Select name="icdsProject" value={icdsProject} onValueChange={setIcdsProject} disabled={!block}>
-                      <SelectTrigger><SelectValue placeholder={block ? "Select Project" : "Select Block First"} /></SelectTrigger>
+                    <Select name="icdsProject" value={icdsProject} onValueChange={setIcdsProject} disabled={!district}>
+                      <SelectTrigger><SelectValue placeholder={district ? "Select Project" : "Select District First"} /></SelectTrigger>
                       <SelectContent>
                         {filteredIcds.map((project: DropdownItem) => (<SelectItem key={project.id} value={project.id.toString()}>{project.name}</SelectItem>))}
                       </SelectContent>
